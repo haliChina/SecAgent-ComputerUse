@@ -1,0 +1,44 @@
+name: native-capture
+
+# 构建原生截图 sidecar（Rust）并用插件的真实客户端在 Windows 上做协议/捕获冒烟。
+# 产物 secagent-capture-windows-x64.zip → `npm run fetch:sidecar` 取回到 native/bin/。
+on:
+  push:
+    branches: [main]
+    paths: ["native/capture/**", ".github/workflows/native-capture.yml"]
+  pull_request:
+    paths: ["native/capture/**", ".github/workflows/native-capture.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native/capture
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: 单元测试（协议/缩放/编码/命令）
+        run: cargo test --locked
+      - name: 发布构建
+        run: cargo build --release --locked
+      - name: 冒烟（真实客户端 ping + 捕获）
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/smoke" | Out-Null
+          node smoke.mjs "target/release/secagent-capture.exe" "$env:RUNNER_TEMP/smoke"
+          Write-Host "smoke exit code: $LASTEXITCODE（0=全过；2=runner 无桌面导致 BitBlt 失败，不阻塞产物）"
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: secagent-capture-windows-x64
+          path: |
+            native/capture/target/release/secagent-capture.exe
+            ${{ runner.temp }}/smoke/*.png
+          if-no-files-found: error
+          retention-days: 30

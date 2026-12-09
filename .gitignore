@@ -3,3 +3,5 @@ release/
 .env
 *.log
 .DS_Store
+native/capture/target/
+release/sidecar-*.zip

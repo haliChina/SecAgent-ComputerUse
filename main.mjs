@@ -325,6 +325,13 @@ export async function activate(api) {
         },
         // 0.8.1 徽标自检：真实 touch 一次（宿主右下角显示 8 秒）
         badgeProbe: () => driver.touchActivity(),
+        // 0.10.0：原生截图 sidecar 握手（加速通道；缺失只是回退 JS 链路，不算故障）
+        captureSidecarProbe: async () => {
+          const sc = driver.captureSidecar;
+          if (!sc || typeof sc.ping !== "function") return null;
+          const r = await sc.ping();
+          return r.ok ? r : { ok: false, error: sc.status?.().reason || r.error };
+        },
         userIdleProbe: () => {
           try {
             return { available: true, idleMs: driver.userIdleMs() };
@@ -980,5 +987,7 @@ export async function activate(api) {
     await extBridge.stop().catch(() => {});
     await settingsServer.stop().catch(() => {});
     await manager.stop().catch(() => {});
+    // 0.10.0：结束原生截图 sidecar（不依赖其空闲自退）
+    try { driver.captureSidecar?.close?.(); } catch { /* ignore */ }
   };
 }

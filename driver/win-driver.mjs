@@ -13,7 +13,8 @@
 import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { encodePNG } from "./png.mjs";
-import { computeScale, scaleImage } from "./scale.mjs";
+import { createCaptureSidecar } from "./capture-sidecar.mjs";
+import { computeScale, scaledSize, scaleImage } from "./scale.mjs";
 import { parseChord, isModifier } from "./keycodes.mjs";
 import { actViaUia } from "./uia-inspect.mjs";
 import { inspectViaUia } from "./uia-inspect.mjs";
@@ -107,7 +108,10 @@ export class WindowsDriver {
     // 独立于 actionFlash 开关——徽标是状态指示不是视觉特效。
     hostActivity = null,
     // 0.9.4：宿主观察窗帧通道（api.agentFrame）——screenshot 旁路，静默失败。
-    hostFrame = null
+    hostFrame = null,
+    // 0.10.0：原生截图 sidecar。undefined=按平台取默认（win32 懒加载；其他平台 null）；
+    // null=禁用（测试/排障）；对象=注入（测试用假 sidecar）。
+    captureSidecar = undefined
   } = {}) {
     this.native = native;
     this.origin = { x: 0, y: 0 };
@@ -127,6 +131,14 @@ export class WindowsDriver {
     this.probeCuda = typeof probeCuda === "function" ? probeCuda : null;
     this.hostActivity = typeof hostActivity === "function" ? hostActivity : null;
     this.hostFrame = typeof hostFrame === "function" ? hostFrame : null;
+    this.captureSidecar =
+      captureSidecar === undefined
+        ? process.platform === "win32"
+          ? createCaptureSidecar()
+          : null
+        : captureSidecar;
+    /** 最近一次截图走了哪条链路（doctor/status 可查）：{via:"sidecar"|"js", ms, ...} */
+    this.lastCapture = null;
     /** 徽标通道诊断（doctor 可查）。 */
     this.lastActivity = null;
     /** CUDA 探测缓存：null=未探测（或不可探测），true=可用，false=纯 CPU。 */
@@ -391,8 +403,65 @@ export class WindowsDriver {
     });
   }
 
-  /** 截取整个虚拟屏幕（或指定显示器），返回图片 + 坐标契约说明。 */
+  /** 截取整个虚拟屏幕（或指定显示器），返回图片 + 坐标契约说明。
+   *  0.10.0：优先走原生 sidecar（捕获+降采样+编码全在独立 Rust 进程，主进程零像素活）；
+   *  任何失败（缺失/崩溃/超时/协议错/尺寸契约不符）静默回退下方 JS 链路。 */
   async screenshot(display) {
+    const viaSidecar = await this.#screenshotViaSidecar(display);
+    if (viaSidecar) return viaSidecar;
+    const started = Date.now();
+    const result = await this.#screenshotViaJs(display);
+    this.lastCapture = { via: "js", ms: Date.now() - started, ...(this.lastCapture?.via === "js" ? { sidecarError: this.lastCapture.sidecarError } : {}) };
+    return result;
+  }
+
+  /** sidecar 截图；返回 null 表示不可用/失败（调用方回退 JS 链路）。 */
+  async #screenshotViaSidecar(display) {
+    const sidecar = this.captureSidecar;
+    if (!sidecar || typeof sidecar.capture !== "function" || sidecar.available?.() === false) {
+      return null;
+    }
+    const cfg = this.#cfg();
+    const maxSide = Number(cfg.maxSidePixels) || 0;
+    const started = Date.now();
+    let r;
+    try {
+      r = await sidecar.capture({
+        display: display ?? null,
+        maxSide,
+        // 观察窗小帧：与主图同源同帧，长边 640。格式暂用 PNG——已装宿主（≤R104）
+        // 的观察窗写死 image/png；宿主支持 JPEG 探测后可切 jpeg 再省 60%+ 载荷。
+        frame: this.hostFrame ? { maxSide: 640, quality: 70, format: "png" } : null,
+        pngFast: false // 默认档：体积与旧链路同级（快速档大 5 倍，上传更慢）
+      });
+    } catch (error) {
+      r = { ok: false, error: String(error?.message || error) };
+    }
+    if (r?.ok !== true || !r.png || !(r.width > 0) || !(r.height > 0)) {
+      this.lastCapture = { via: "js", sidecarError: r?.error || "sidecar 无返回" };
+      return null;
+    }
+    // 尺寸契约自检：系数由 JS 公式重算（单一事实源），输出尺寸必须与 sidecar 一致。
+    const scale = computeScale(r.physicalWidth, r.physicalHeight, maxSide);
+    const expected = scaledSize(r.physicalWidth, r.physicalHeight, scale);
+    if (expected.width !== r.width || expected.height !== r.height) {
+      this.lastCapture = { via: "js", sidecarError: `尺寸契约不符：sidecar ${r.width}x${r.height}，期望 ${expected.width}x${expected.height}` };
+      return null;
+    }
+    this.scale = scale;
+    this.origin = { x: r.origin?.x || 0, y: r.origin?.y || 0 };
+    this.lastCapture = { via: "sidecar", ms: Date.now() - started, width: r.width, height: r.height, physical: `${r.physicalWidth}x${r.physicalHeight}` };
+    if (this.hostFrame && r.frame) {
+      try { this.hostFrame(r.frame.bytes.toString("base64"), { width: r.frame.width, height: r.frame.height }); } catch { /* ignore */ }
+    }
+    const image = { width: r.width, height: r.height };
+    return [
+      toImageContent(r.png, "screen.png", r.width, r.height),
+      { type: "text", text: this.#geometryText(image, { width: r.physicalWidth, height: r.physicalHeight }) }
+    ];
+  }
+
+  async #screenshotViaJs(display) {
     const c = await this.#capture(display);
     const image = this.#prepareImage(c);
     const png = encodePNG(image);

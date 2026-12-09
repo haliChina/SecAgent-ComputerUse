@@ -1,0 +1,22 @@
+[package]
+name = "secagent-capture"
+version = "0.1.0"
+edition = "2021"
+description = "SecAgent computer-use 原生截图 sidecar：BitBlt 捕获 + 盒式降采样 + PNG/JPEG 编码（替代 JS 链路）"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde_json = "1"
+png = "0.17"
+jpeg-encoder = "0.6"
+
+# Win32 绑定全部手写（capture_win.rs 的 extern "system" 块）——不引入 `windows`
+# 巨型 crate：零版本漂移、编译快、二进制小。
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

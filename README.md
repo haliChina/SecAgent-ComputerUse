@@ -123,7 +123,7 @@ UIA 覆盖不到自绘 UI、游戏、Canvas 时使用。控制台 → “本地�
 标准循环：**截图 → 元素侦察 → 模型选编号 → 系统坐标执行 → 再截图验证**。
 
 - 元素地图（Set-of-Mark）：`inspect` 先把可交互元素框出并编号，模型只回答“点 #几”，点击坐标取该元素中心（系统给）；
-- 截图：GDI `BitBlt` + `GetDIBits` 取 BGRA，内置零依赖 PNG 编码器；超过长边上限时先做盒式降采样再编码；
+- 截图：优先走 **原生 sidecar**（`native/bin/secagent-capture.exe`，Rust，v0.10 起）——捕获（GDI `BitBlt` + `GetDIBits`）、盒式降采样、PNG/JPEG 编码全部在独立进程完成，像素不经过 Electron 主进程（旧链路在主进程里逐像素处理，1440p 下一张截图卡数百毫秒）。sidecar 缺失/崩溃/超时/输出不符合尺寸契约时自动回退旧 JS 链路（零依赖 PNG 编码器），`doctor` 的「原生截图 sidecar」项可见当前走哪条；
 - 鼠标：`SetCursorPos` + `mouse_event`；键盘：`keybd_event`（文本 `KEYEVENTF_UNICODE`，组合键虚拟键码）；
 - DPI：线程级 `PER_MONITOR_AWARE_V2` 上下文截图与操作，坐标自洽，结束恢复；
 - 窗口/剪贴板：走 PowerShell（`-EncodedCommand` UTF-16LE）通道而非新增 FFI，避免无法在无 Windows 环境验证的原生字符串互操作；写入剪贴板的文本按码点转成字符数组，不做字符串拼接；
@@ -136,6 +136,10 @@ npm install        # 安装 koffi（含各平台预编译二进制）
 npm test           # 单元测试（注入 fake native/runner/fetch，无需 Windows）
 npm run check      # 语法检查
 npm run pack       # 生成 release/computer-use-<version>.zip
+
+# 原生截图 sidecar（Rust）
+npm run fetch:sidecar     # 取回 CI 产物 → native/bin/secagent-capture.exe（需 GITHUB_TOKEN）
+npm run sidecar:build     # 或本机 cargo build --release（需 Rust 工具链）
 ```
 
 > 单元测试任意平台可跑（系统调用收敛为可注入原语；设置服务用真实本地 HTTP）。真实 Win32 行为请在 Windows 真机按下方清单自测。
@@ -145,6 +149,8 @@ npm run pack       # 生成 release/computer-use-<version>.zip
 - [ ] 从 ZIP 安装并启用，插件状态为“已就绪”；
 - [ ] `settings` 能打开控制台，改参数后保存生效；
 - [ ] 截屏返回清晰图片，尺寸与当前分辨率一致；
+- [ ] **原生截图 sidecar**：`doctor` 报「原生截图 sidecar（Rust）v0.1.0 就绪」；截图期间界面不卡顿；观察窗有画面且与主图同帧；把「截图长边上限」改 800 后坐标仍准（契约自检）；
+- [ ] **回退**：退出 SecAgent，删掉插件目录下 `native/bin/secagent-capture.exe` 再截图——仍能出图，`doctor` 报「已回退 JS 截图链路」；
 - [ ] `inspect` 能列出目标软件的按钮/输入框；`annotate` 编号与界面对应；
 - [ ] 按 elementId 点击，在 100% 与 150% 缩放下落点均准确；
 - [ ] 输入中文与英文均正确；`ctrl+c`/`alt+tab`/`f5` 等组合键生效；
@@ -163,6 +169,7 @@ npm run pack       # 生成 release/computer-use-<version>.zip
    ```bash
    npm install
    npm test && npm run check
+   npm run fetch:sidecar  # 取回 CI 构建的 native/bin/secagent-capture.exe（缺失则本次包不含 sidecar，运行时回退 JS 链路）
    npm run pack          # 产出 release/computer-use-<version>.zip
    ```
 3. **校验和**：`sha256sum release/computer-use-<version>.zip`

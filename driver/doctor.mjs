@@ -35,7 +35,9 @@ export async function runDoctor(deps = {}) {
     // 推理一屏 8~13 分钟（用户实机实测），报告「不建议启用」。
     probeCuda = null,
     // 0.9.3：用户活跃检测通道——坐标动作让位仲裁的根基。
-    userIdleProbe = null
+    userIdleProbe = null,
+    // 0.10.0：原生截图 sidecar 握手；返回 null=未启用（非 Windows/被禁用）。
+    captureSidecarProbe = null
   } = deps;
 
   const checks = [];
@@ -205,6 +207,27 @@ export async function runDoctor(deps = {}) {
       );
     } catch (error) {
       push("user-idle", "用户活跃让位（GetLastInputInfo）", false, error?.message ?? String(error), "", true);
+  }
+
+  // 0.10.0：原生截图 sidecar（Rust）——加速通道，缺失/失败仅回退 JS 链路（截图仍可用）。
+  if (typeof captureSidecarProbe === "function") {
+    try {
+      const probe = await captureSidecarProbe();
+      if (probe?.ok) {
+        push("capture-sidecar", "原生截图 sidecar（Rust）", true, `v${probe.version} 就绪：捕获/降采样/编码在独立进程完成，截图不再占用主进程`);
+      } else if (probe) {
+        push(
+          "capture-sidecar",
+          "原生截图 sidecar（Rust）",
+          false,
+          `已回退 JS 截图链路（${probe.error || "不可用"}）——功能正常，仅截图较慢`,
+          "重新安装插件包（随包附带 native/bin/secagent-capture.exe）；若被杀毒软件隔离，请恢复并信任 SecAgent。",
+          true
+        );
+      }
+    } catch (error) {
+      push("capture-sidecar", "原生截图 sidecar（Rust）", false, `已回退 JS 截图链路（${error?.message ?? String(error)}）`, "重新安装插件包。", true);
+    }
     }
   }
 

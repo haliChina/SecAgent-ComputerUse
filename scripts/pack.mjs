@@ -50,6 +50,17 @@ if (fs.existsSync(koffiBuilds)) {
   }
 }
 
+// 0.10.0：原生截图 sidecar（Rust，CI 产物取回后放 native/bin）。缺失不阻塞打包——
+// 插件运行时自动回退 JS 截图链路，只损失速度。
+const sidecarExe = path.join(root, "native", "bin", "secagent-capture.exe");
+if (fs.existsSync(sidecarExe)) {
+  fs.mkdirSync(path.join(stage, "native", "bin"), { recursive: true });
+  fs.copyFileSync(sidecarExe, path.join(stage, "native", "bin", "secagent-capture.exe"));
+  console.log(`已纳入原生截图 sidecar：${(fs.statSync(sidecarExe).size / 1024).toFixed(0)} KiB`);
+} else {
+  console.warn("⚠ 未找到 native/bin/secagent-capture.exe——本次包不含原生截图 sidecar（运行时回退 JS 链路）。取回：npm run fetch:sidecar");
+}
+
 fs.rmSync(outZip, { force: true });
 
 if (process.platform === "win32") {

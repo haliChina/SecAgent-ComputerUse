@@ -8,6 +8,7 @@
 
 | 报错/现象 | 含义与出路 |
 |---|---|
+| doctor「原生截图 sidecar」报「已回退 JS 截图链路」 | 加速通道不可用（exe 缺失/被杀软隔离/崩溃熔断）——截图功能不受影响只是更慢、更占主进程；重装插件包或恢复被隔离的 `native/bin/secagent-capture.exe` 后重启 SecAgent |
 | `Cannot find function 'xxx'`（系统库） | koffi 声明失败：重装插件（0.7.4+ 已修归属+懒防御） |
 | `浏览器扩展未连接` | 扩展没配对：设置控制台「浏览器扩展桥」卡片看端口+配对码；chrome://extensions 开发者模式加载 extension/ |
 | `OmniParser 响应超时` | 服务在跑但 CPU 推理慢（无 CUDA 属预期）：调大超时或 backend="uia"；无 CUDA 机器 doctor 会建议不启用 |
