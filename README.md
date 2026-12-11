@@ -140,6 +140,8 @@ npm run pack       # 生成 release/computer-use-<version>.zip
 # 原生截图 sidecar（Rust）
 npm run fetch:sidecar     # 取回 CI 产物 → native/bin/secagent-capture.exe（需 GITHUB_TOKEN）
 npm run sidecar:build     # 或本机 cargo build --release（需 Rust 工具链）
+# 无 GitHub 凭证时在 Linux 上交叉构建：bash scripts/xbuild-sidecar.sh <rustupHome> <cargoHome> <mingw库根> <仓库根>
+# （Rust 自带 lld + Debian mingw-w64 运行库；产物未经 Windows 实机运行，doctor 可见其状态）
 ```
 
 > 单元测试任意平台可跑（系统调用收敛为可注入原语；设置服务用真实本地 HTTP）。真实 Win32 行为请在 Windows 真机按下方清单自测。
