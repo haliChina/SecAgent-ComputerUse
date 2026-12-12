@@ -90,7 +90,8 @@ fs.mkdirSync(binDir, { recursive: true });
 const smokeDir = path.join(root, "release", "sidecar-smoke");
 if (flag("--with-smoke")) fs.mkdirSync(smokeDir, { recursive: true });
 
-const unzip = (pattern, dest) => {
+/** 从产物 zip 里按文件名挑选：glob 给 unzip（通配符语法，不是正则），test 给 Windows 分支。 */
+const pick = (glob, test, dest) => {
   if (process.platform === "win32") {
     // Expand-Archive 不支持按模式挑选：整包解到临时目录再挑文件
     const tmp = path.join(root, "release", `_unzip-${process.pid}`);
@@ -99,15 +100,15 @@ const unzip = (pattern, dest) => {
     execFileSync("powershell", ["-NoProfile", "-Command", `Expand-Archive -Path '${tmpZip}' -DestinationPath '${tmp}' -Force`], { stdio: "inherit" });
     const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
     for (const f of walk(tmp)) {
-      if (pattern.test(path.basename(f))) fs.copyFileSync(f, path.join(dest, path.basename(f)));
+      if (test.test(path.basename(f))) fs.copyFileSync(f, path.join(dest, path.basename(f)));
     }
     fs.rmSync(tmp, { recursive: true, force: true });
   } else {
-    execFileSync("unzip", ["-o", "-j", tmpZip, pattern.source, "-d", dest], { stdio: "inherit" });
+    execFileSync("unzip", ["-o", "-j", tmpZip, glob, "-d", dest], { stdio: "inherit" });
   }
 };
-unzip(/secagent-capture\.exe$/, binDir);
-if (flag("--with-smoke")) unzip(/^smoke-.*\.png$/, smokeDir);
+pick("*secagent-capture.exe", /secagent-capture\.exe$/, binDir);
+if (flag("--with-smoke")) pick("*smoke-*.png", /^smoke-.*\.png$/, smokeDir);
 
 const exe = path.join(binDir, "secagent-capture.exe");
 const bytes = fs.statSync(exe).size;

@@ -68,8 +68,10 @@ fn capture_cmd(req: &Request) -> (Value, Vec<Payload>) {
             Ok(i) => i,
             Err(e) => return (err_header(req.id, &e), vec![]),
         };
+        // 观察帧 PNG 用默认压缩档：CI 实测快速档 640px 帧达 460KB（主图 1568px 默认档才 208KB），
+        // 帧是每张截图都要推给宿主观察窗的载荷，体积比十几毫秒编码时间重要。
         let bytes = if format == "png" {
-            encode_png(&fimg, true)
+            encode_png(&fimg, false)
         } else {
             encode_jpeg(&fimg, quality)
         };
