@@ -1,10 +1,11 @@
 name: native-capture
 
 # 构建原生截图 sidecar（Rust）并用插件的真实客户端在 Windows 上做协议/捕获冒烟。
-# 产物 secagent-capture-windows-x64.zip → `npm run fetch:sidecar` 取回到 native/bin/。
+# 产物 secagent-capture-windows-x64.zip → `npm run fetch:sidecar [--branch <分支>]` 取回到 native/bin/。
+# 特性分支（feat/**）也触发：不并入 main 即可在真实 Windows 上验证原生代码。
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
     paths: ["native/capture/**", ".github/workflows/native-capture.yml"]
   pull_request:
     paths: ["native/capture/**", ".github/workflows/native-capture.yml"]

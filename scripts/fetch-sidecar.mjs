@@ -2,8 +2,9 @@
 // → native/bin/secagent-capture.exe（打包脚本自动纳入）。
 //
 // 用法：
-//   GITHUB_TOKEN=<token> npm run fetch:sidecar [-- --with-smoke] [--sha <完整commit sha>] [--run <id>]
+//   GITHUB_TOKEN=<token> npm run fetch:sidecar [-- --with-smoke] [--branch <分支>] [--sha <完整commit sha>] [--run <id>]
 // 也可 --token-file <路径> 提供令牌。--with-smoke 把冒烟截图存到 release/sidecar-smoke/ 供人工核验。
+// 分支缺省=当前 git 分支（特性分支上取回自己的产物），取不到时回退 main。
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -16,6 +17,15 @@ const OWNER_REPO = { owner: "haliChina", repo: "SecAgent-ComputerUse" };
 const WORKFLOW = "native-capture.yml";
 const ARTIFACT = "secagent-capture-windows-x64";
 const API = "https://api.github.com";
+
+/** 当前 git 分支（不在仓库里时返回 undefined）。 */
+function currentBranch() {
+  try {
+    return execFileSync("git", ["-C", root, "rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim();
+  } catch {
+    return undefined;
+  }
+}
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);
@@ -44,11 +54,13 @@ const api = async (urlPath) => {
 
 const sha = opt("--sha");
 const runId = opt("--run");
+const branch = opt("--branch") || currentBranch() || "main";
+console.log(`取回分支：${branch}`);
 let run;
 if (runId) {
   run = await api(`/actions/runs/${runId}`);
 } else {
-  const runs = await api(`/actions/workflows/${WORKFLOW}/runs?branch=main&status=success&per_page=${sha ? 30 : 1}`);
+  const runs = await api(`/actions/workflows/${WORKFLOW}/runs?branch=${encodeURIComponent(branch)}&status=success&per_page=${sha ? 30 : 1}`);
   const list = runs.workflow_runs || [];
   run = sha ? list.find((r) => r.head_sha === sha) : list[0];
   if (!run) {
